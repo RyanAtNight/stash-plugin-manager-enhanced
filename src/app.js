@@ -1,3 +1,4 @@
+import { showPackageProgress } from "./packageProgress.js";
 import { version as pluginManagerVersion } from "../package.json";
 import {
   configurationAnchorHref,
@@ -291,6 +292,7 @@ export class EnhancedPluginManager {
   }
 
   unmount() {
+    this.activity?.dispose();
     this.captureConfigurationState();
     this.cancelSearch();
     this.root?.removeEventListener("click", this.onClick);
@@ -1113,18 +1115,33 @@ export class EnhancedPluginManager {
     return this.withOperation((run) => run(label, fn, options));
   }
 
-  async executeOperation(label, fn, { checkUpdatesAfter = true, rememberNewInstalls = false } = {}) {
+  async executeOperation(label, fn, { checkUpdatesAfter = true, rememberNewInstalls = false, packages } = {}) {
     const installedBefore = new Set(this.inventory?.packages.map((pkg) => pkg.package_id) ?? []);
-    this.message = { type: "info", text: `${label}…` };
+    this.activity?.dispose();
+    const activity = packages && showPackageProgress(this.document, label, packages);
+    this.activity = activity;
+    this.message = activity ? undefined : { type: "info", text: `${label}…` };
+    let refreshing = false;
+    let missingJob = false;
     this.render();
     let succeeded = false;
     try {
       const result = await fn();
       if (typeof result === "string" && this.service.waitForJob) {
-        this.message = { type: "info", text: `${label}… waiting for job ${result}` };
-        this.render();
-        await this.service.waitForJob(result);
+        if (activity) {
+          activity.update("Waiting for job", undefined, result);
+          const jobResult = await this.service.waitForJob(result, {
+            onProgress: job => activity.update(job.status === "RUNNING" ? "Running" : "Queued", job.progress),
+          });
+          missingJob = jobResult === null;
+        } else {
+          this.message = { type: "info", text: `${label}… waiting for job ${result}` };
+          this.render();
+          await this.service.waitForJob(result);
+        }
       }
+      refreshing = true;
+      activity?.update("Refreshing plugins");
       this.acceptInventory(await this.service.loadInstalled({ checkUpdates: checkUpdatesAfter }));
       this.recordInstallDates();
       if (checkUpdatesAfter) await this.recordUpdateCheck();
@@ -1141,10 +1158,17 @@ export class EnhancedPluginManager {
       if (this.activeTab === "browse" || this.activeTab === "sources") {
         await this.loadAvailable(true);
       }
-      this.message = { type: "success", text: `${label} completed.` };
+      if (missingJob) {
+        activity.finish(false, "Job no longer available. Check installed versions before retrying.");
+        return false;
+      }
+      if (activity) activity.finish(true, "Completed");
+      else this.message = { type: "success", text: `${label} completed.` };
       succeeded = true;
     } catch (error) {
-      this.message = { type: "error", text: error instanceof Error ? error.message : String(error) };
+      const text = error instanceof Error ? error.message : String(error);
+      if (activity) activity.finish(false, refreshing ? "Refresh failed. Check installed versions. " + text : text);
+      else this.message = { type: "error", text };
     } finally {
       this.render();
     }
@@ -1255,7 +1279,7 @@ export class EnhancedPluginManager {
           const installed = await run(
             `Installing ${step.pkg.name}`,
             () => this.service.install([step.pkg]),
-            { checkUpdatesAfter: false, rememberNewInstalls: true }
+            { checkUpdatesAfter: false, rememberNewInstalls: true, packages: [step.pkg] }
           );
           if (!installed) return false;
           const installedDependency = this.packageByID(step.pkg.package_id);
@@ -1409,16 +1433,19 @@ export class EnhancedPluginManager {
     const availableSelected = this.selectedPackages("browse");
     if (["update-selected", "uninstall-selected"].includes(action) && !installedSelected.length) return;
     if (action === "install-selected" && !availableSelected.length) return;
-    if (action === "update-all") return this.runOperation("Updating all available plugins", () => this.service.update(this.inventory.packages.filter((pkg) => pkg.status === "update")));
-    if (action === "update-selected") return this.runOperation("Updating selected plugins", () => this.service.update(installedSelected));
-    if (action === "install-selected") return this.runOperation("Installing selected plugins", () => this.service.install(availableSelected), { checkUpdatesAfter: false, rememberNewInstalls: true });
+    if (action === "update-all") {
+      const packages = this.inventory.packages.filter(pkg => pkg.status === "update");
+      return this.runOperation("Updating all available plugins", () => this.service.update(packages), { packages });
+    }
+    if (action === "update-selected") return this.runOperation("Updating selected plugins", () => this.service.update(installedSelected), { packages: installedSelected });
+    if (action === "install-selected") return this.runOperation("Installing selected plugins", () => this.service.install(availableSelected), { checkUpdatesAfter: false, rememberNewInstalls: true, packages: availableSelected });
     if (action === "update-one") {
       const pkg = this.packageByID(button.dataset.id);
-      return this.runOperation(`Updating ${pkg.name}`, () => this.service.update([pkg]));
+      return this.runOperation(`Updating ${pkg.name}`, () => this.service.update([pkg]), { packages: [pkg] });
     }
     if (action === "install-one") {
       const pkg = this.availableByKey(button.dataset.key);
-      return this.runOperation(`Installing ${pkg.name}`, () => this.service.install([pkg]), { checkUpdatesAfter: false, rememberNewInstalls: true });
+      return this.runOperation(`Installing ${pkg.name}`, () => this.service.install([pkg]), { checkUpdatesAfter: false, rememberNewInstalls: true, packages: [pkg] });
     }
     if (action === "uninstall-one" || action === "uninstall-selected") {
       const packages = action === "uninstall-one" ? [this.packageByID(button.dataset.id)] : installedSelected;

@@ -300,3 +300,26 @@
   .spme-table-actions { padding-top:.2rem; }
   .spme-table-actions > *, .spme-card-actions > * { flex:1 1 auto; }
 }
+
+.spme-progress {
+  position:fixed; z-index:1040; right:1rem; bottom:calc(1rem + env(safe-area-inset-bottom));
+  box-sizing:border-box; width:min(23rem, calc(100vw - 2rem)); max-height:45vh; overflow:auto;
+  padding:1rem; background:#203341; color:#f4f8fc; border:1px solid #547489;
+  border-radius:.75rem; box-shadow:0 8px 32px #0007; overflow-wrap:anywhere; font-size:.9rem;
+}
+.spme-progress strong, .spme-progress span, .spme-progress small { display:block; }
+.spme-progress strong { padding-right:2rem; font-size:1rem; }
+.spme-progress span { margin:.25rem 0; color:#81d6ff; }
+.spme-progress small, .spme-progress details { color:#c8d9e5; font-size:.82rem; }
+.spme-progress summary { cursor:pointer; margin-top:.35rem; }
+.spme-progress button { position:absolute; top:.4rem; right:.4rem; width:2rem; height:2rem; border:none; background:transparent; color:inherit; font-size:1.25rem; }
+.spme-progress.is-stale span { color:#ffcf83; }
+.spme-progress[data-result=success] span { color:#79e5ab; }
+.spme-progress[data-result=error] span { color:#ffadb5; }
+.spme-track { height:6px; border-radius:4px; overflow:hidden; background:#415968; margin:.65rem 0; }
+.spme-track i { display:block; height:100%; background:#52c6ff; width:var(--progress,35%); border-radius:inherit; }
+@media (prefers-reduced-motion:no-preference) {
+  .spme-track:not([aria-valuenow]) i { animation:spme-slide 1.3s ease-in-out infinite alternate; }
+  .spme-track[aria-valuenow] i { transition:width .35s ease; }
+}
+@keyframes spme-slide { to { transform:translateX(185%); } }

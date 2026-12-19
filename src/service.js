@@ -240,19 +240,21 @@ export class PluginManagerService {
     return this.packageOperation("uninstall", packages);
   }
 
-  async waitForJob(jobID, { maxAttempts = 120, interval = 500 } = {}) {
+  async waitForJob(jobID, { maxAttempts = 120, interval = 500, onProgress } = {}) {
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const data = await this.client.request(JOB_QUERY, { id: jobID });
       const job = data.findJob;
+      if (!job && onProgress) return null;
       if (!job || job.status === "FINISHED") {
         return job ?? { id: jobID, status: "FINISHED", progress: 1, error: null };
       }
       if (job.status === "FAILED" || job.status === "CANCELLED") {
         throw new Error(job.error || `Plugin job ${job.status.toLowerCase()}`);
       }
+      onProgress?.(job);
       await this.sleep(interval);
     }
-    throw new Error("Plugin operation did not finish before the timeout");
+    throw new Error("Timed out waiting for Stash. The job may still be running. Check Tasks before retrying.");
   }
 
   async setEnabled(pluginID, enabled) {
