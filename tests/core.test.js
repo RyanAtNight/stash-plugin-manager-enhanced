@@ -310,6 +310,14 @@ describe("filterPackages", () => {
     expect(filterPackages(packages, { query: "local" })[0].package_id).toBe("beta");
   });
 
+  it("matches every search term within one package in any order", () => {
+    expect(filterPackages(packages, { query: "  TOOL   alpha " })).toEqual([packages[0]]);
+    expect(filterPackages(packages, { query: "community duplicate" })).toEqual([packages[0]]);
+    expect(filterPackages(packages, { query: "alpha player" })).toEqual([]);
+    expect(filterPackages(packages, { query: "   " })).toEqual(packages);
+    expect(filterPackages(packages, { query: "tool alpha", enabled: false })).toEqual([]);
+  });
+
   it("combines enabled and update filters", () => {
     expect(
       filterPackages(packages, { enabled: false, updatesOnly: true })
