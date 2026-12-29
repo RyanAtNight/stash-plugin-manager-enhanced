@@ -243,9 +243,12 @@ export function filterPackages(
   packages,
   { query = "", enabled, updatesOnly = false, source, dependency } = {}
 ) {
-  const needle = query.trim().toLowerCase();
+  const terms = query.toLowerCase().match(/\S+/g);
   return packages.filter((pkg) => {
-    if (needle && !searchableText(pkg).includes(needle)) return false;
+    if (terms) {
+      const text = searchableText(pkg);
+      if (!terms.every((term) => text.includes(term))) return false;
+    }
     if (typeof enabled === "boolean" && pkg.enabled !== enabled) return false;
     if (updatesOnly && pkg.status !== "update") return false;
     if (source && pkg.sourceURL !== source) return false;
